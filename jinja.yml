@@ -1,0 +1,58 @@
+---
+- name: Install and configure Nginx
+  hosts: web
+  become: yes
+
+  vars_files:
+    - group_vars/vars.yml
+
+  tasks:
+    - name: Update apt package cache
+      apt:
+        update_cache: yes
+
+    - name: Install Nginx package
+      apt:
+        name: nginx
+        state: latest
+
+    - name: Start and enable Nginx service
+      systemd:
+        name: nginx
+        state: started
+        enabled: yes
+
+    - name: Deploy Nginx config from template
+      template:
+        src: nginx.conf.j2
+        dest: /etc/nginx/sites-available/default
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload Nginx
+
+    - name: Copy custom index.html
+      copy:
+        content: "<h1>Hello from Ansible! Host: {{ inventory_hostname }}</h1>"
+        dest: "{{ nginx_root }}/index.html"
+        mode: '0644'
+      notify: Reload Nginx
+
+  handlers:
+    - name: Test Nginx configuration
+      command: nginx -t
+      register: nginx_test
+      ignore_errors: yes
+      listen: Reload Nginx
+
+    - name: Fail if Nginx config test failed
+      fail:
+        msg: "Nginx configuration test failed! See output:\n{{ nginx_test.stdout }}"
+      when: nginx_test.rc != 0
+      listen: Reload Nginx
+
+    - name: Reload Nginx service
+      systemd:
+        name: nginx
+        state: reloaded
+      listen: Reload Nginx
